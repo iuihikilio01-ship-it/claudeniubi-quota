@@ -15,6 +15,7 @@
   - 最近请求：时间、模型（Claude / GPT / Gemini / Grok 配色）、思考强度、缓存命中、折合官方价；悬停查看 token 明细。
   - 席位区与日志区之间可拖动调整高度。
 - **额度提醒**：任一引擎窗口或四合一流量池升到 80% 以上、或回落到 50% 以下（重置 / 续充）时推送一次通知；已配对的 Orca 手机端同样会收到。
+- **点亮左下角原生 Claude 栏（v1.2.0）**：插件默认将当前 Claude 主席位的 5h/7d 进度与重置时间同步到 Orca 本机 `/statusline/claude`。在 Orca 打开「设置 (Settings) → Accounts → Claude」，关闭 **Check Claude usage**（关闭官方 OAuth 轮询），左下角就不再显示「未登录」，直接展示实时 5h/7d 进度与倒计时。
 
 ## 安装
 

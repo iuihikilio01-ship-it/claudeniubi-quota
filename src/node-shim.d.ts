@@ -27,6 +27,26 @@ declare module 'node:child_process' {
   }
   export function spawn(command: string, args: string[], options: { windowsHide?: boolean; env?: Record<string, string | undefined> }): ChildProcess
 }
+declare module 'node:http' {
+  type Incoming = {
+    statusCode?: number
+    setEncoding(enc: 'utf8'): void
+    on(event: 'data', fn: (chunk: string) => void): void
+    on(event: 'end', fn: () => void): void
+    on(event: 'error', fn: (e: Error) => void): void
+  }
+  type ClientRequest = {
+    on(event: 'error', fn: (e: Error) => void): void
+    on(event: 'close', fn: () => void): void
+    destroy(error?: Error): void
+    end(body?: string): void
+  }
+  export function request(
+    url: string,
+    options: { method: string; headers: Record<string, string> },
+    callback: (res: Incoming) => void
+  ): ClientRequest
+}
 declare module 'node:https' {
   type Incoming = {
     statusCode?: number
@@ -47,4 +67,4 @@ declare module 'node:https' {
     callback: (res: Incoming) => void
   ): ClientRequest
 }
-declare const process: { env: Record<string, string | undefined>; execPath: string }
+declare const process: { env: Record<string, string | undefined>; execPath: string; platform: string }

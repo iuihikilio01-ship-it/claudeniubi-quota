@@ -10,6 +10,12 @@ import { importPaths, parseImport } from './import'
 import { effortOf, formatTokens, logTime, modelOf, toLogs } from './logs'
 import { cliCandidates, cliEnv, pickOwnKey } from './open-panel'
 import {
+  buildClaudeRateLimitsPayload,
+  configDirCandidates,
+  hookEndpointPath,
+  parseHookEndpoint
+} from './native-claude-sync'
+import {
   currentSlot,
   formatReset,
   nextAlerts,
@@ -367,5 +373,116 @@ test('日志模型家族：识别 gpt-5.4 / gemini / grok 配色', () => {
   assert.deepEqual(modelOf('gpt-5.4'), { family: 'codex', name: 'gpt-5.4' })
   assert.deepEqual(modelOf('gemini-2.5-pro'), { family: 'gemini', name: 'gemini-2.5-pro' })
   assert.deepEqual(modelOf('grok-4'), { family: 'grok', name: 'grok-4' })
+})
+
+test('原生左下角 Claude 同步：hookEndpointPath 支持 macOS / Windows / Linux 与环境变量覆盖', () => {
+  assert.equal(
+    hookEndpointPath('darwin', {}, '/Users/demo'),
+    '/Users/demo/Library/Application Support/orca/agent-hooks/endpoint.env'
+  )
+  assert.equal(
+    hookEndpointPath('win32', { APPDATA: 'C:\\Users\\demo\\AppData\\Roaming' }, 'C:\\Users\\demo'),
+    'C:\\Users\\demo\\AppData\\Roaming/orca/agent-hooks/endpoint.cmd'.replace(/\//g, hookEndpointPath('win32', { APPDATA: 'X' }, 'Y').includes('\\') ? '\\' : '/')
+  )
+  assert.ok(hookEndpointPath('win32', {}, '/home/demo').endsWith('AppData/Roaming/orca/agent-hooks/endpoint.cmd') || hookEndpointPath('win32', {}, '/home/demo').endsWith('AppData\\Roaming\\orca\\agent-hooks\\endpoint.cmd'))
+  assert.equal(
+    hookEndpointPath('linux', {}, '/home/demo'),
+    '/home/demo/.config/orca/agent-hooks/endpoint.env'
+  )
+  assert.equal(
+    hookEndpointPath('linux', { XDG_CONFIG_HOME: '/tmp/xdg' }, '/home/demo'),
+    '/tmp/xdg/orca/agent-hooks/endpoint.env'
+  )
+  assert.equal(
+    hookEndpointPath('darwin', { ORCA_AGENT_HOOK_ENDPOINT: '/custom/endpoint.env' }, '/Users/demo'),
+    '/custom/endpoint.env'
+  )
+})
+
+test('原生左下角 Claude 同步：parseHookEndpoint 兼容 POSIX 与 Windows endpoint 文件', () => {
+  assert.deepEqual(
+    parseHookEndpoint('ORCA_AGENT_HOOK_PORT=50863\nORCA_AGENT_HOOK_TOKEN=abc-123\nORCA_AGENT_HOOK_ENV=production\nORCA_AGENT_HOOK_VERSION=2\n'),
+    { port: 50863, token: 'abc-123', env: 'production', version: '2' }
+  )
+  assert.deepEqual(
+    parseHookEndpoint('@echo off\r\nset ORCA_AGENT_HOOK_PORT=49152\r\nset ORCA_AGENT_HOOK_TOKEN=win-tok-9\r\n'),
+    { port: 49152, token: 'win-tok-9', env: 'production', version: '1' }
+  )
+  assert.equal(parseHookEndpoint('ORCA_AGENT_HOOK_PORT=abc\nORCA_AGENT_HOOK_TOKEN=tok'), null)
+  assert.equal(parseHookEndpoint('ORCA_AGENT_HOOK_PORT=70000\nORCA_AGENT_HOOK_TOKEN=tok'), null)
+  assert.equal(parseHookEndpoint('ORCA_AGENT_HOOK_PORT=50863\n'), null)
+})
+
+test('原生左下角 Claude 同步：buildClaudeRateLimitsPayload 仅输出有效挂载 Claude 窗口并过滤过期重置时间', () => {
+  const futureIso = at(120)
+  const pastIso = at(-10)
+  const sample: Me = {
+    effectiveSlotEmail: 'c@x.com',
+    slots: [
+      {
+        email: 'c@x.com',
+        provider: 'claude',
+        status: 'healthy',
+        util_5h: 120,
+        util_7d: -5,
+        resets_5h_at: futureIso,
+        resets_7d_at: pastIso
+      }
+    ]
+  }
+  const parsed = JSON.parse(buildClaudeRateLimitsPayload(sample, NOW)!)
+  assert.deepEqual(parsed, {
+    rate_limits: {
+      five_hour: { used_percentage: 100, resets_at: Math.floor(Date.parse(futureIso) / 1000) },
+      seven_day: { used_percentage: 0 }
+    }
+  })
+
+  // 非 Claude 席位返回 null
+  assert.equal(
+    buildClaudeRateLimitsPayload({ slots: [{ email: 'cx', provider: 'codex', status: 'healthy', util_5h: 20, util_7d: 30 }] }, NOW),
+    null
+  )
+  // EMPTY / awaiting_oauth Claude 席位返回 null
+  assert.equal(
+    buildClaudeRateLimitsPayload({ slots: [{ email: 'c2', provider: 'claude', status: 'awaiting_oauth', state: 'EMPTY', util_5h: 10 }] }, NOW),
+    null
+  )
+  // 两个窗口均无数值时返回 null
+  assert.equal(
+    buildClaudeRateLimitsPayload({ slots: [{ email: 'c3', provider: 'claude', status: 'healthy', util_5h: null, util_7d: null }] }, NOW),
+    null
+  )
+  // currentSlot 为 Codex/AGY，但 slots 同时含已挂载 Claude 时仍回退同步 Claude 席位
+  const mixed: Me = {
+    effectiveSlotEmail: 'codex-1',
+    slots: [
+      { email: 'codex-1', provider: 'codex', status: 'healthy', util_5h: 15, util_7d: 25 },
+      { email: 'agy-1', provider: 'antigravity', status: 'healthy', util_5h: 35 },
+      { email: 'claude-1', provider: 'claude', status: 'healthy', util_5h: 12.5, util_7d: 44, resets_5h_at: futureIso }
+    ]
+  }
+  assert.deepEqual(JSON.parse(buildClaudeRateLimitsPayload(mixed, NOW)!), {
+    rate_limits: {
+      five_hour: { used_percentage: 12.5, resets_at: Math.floor(Date.parse(futureIso) / 1000) },
+      seven_day: { used_percentage: 44 }
+    }
+  })
+  // 只有非 Claude 席位时返回 null
+  const nonClaudeOnly: Me = {
+    effectiveSlotEmail: 'codex-1',
+    slots: [
+      { email: 'codex-1', provider: 'codex', status: 'healthy', util_5h: 15 },
+      { email: 'agy-1', provider: 'antigravity', status: 'healthy', util_5h: 35 },
+      { email: 'grok-1', provider: 'grok', status: 'healthy', util_7d: 5 }
+    ]
+  }
+  assert.equal(buildClaudeRateLimitsPayload(nonClaudeOnly, NOW), null)
+})
+
+test('原生左下角 Claude 同步：configDirCandidates 去重并包含默认空串与 ~/.claude', () => {
+  assert.deepEqual(configDirCandidates({}, '/Users/demo'), ['', '/Users/demo/.claude'])
+  assert.deepEqual(configDirCandidates({ CLAUDE_CONFIG_DIR: '/Users/demo/.claude' }, '/Users/demo'), ['', '/Users/demo/.claude'])
+  assert.deepEqual(configDirCandidates({ CLAUDE_CONFIG_DIR: ' /Users/demo/.qorz ' }, '/Users/demo'), ['', '/Users/demo/.qorz', '/Users/demo/.claude'])
 })
 

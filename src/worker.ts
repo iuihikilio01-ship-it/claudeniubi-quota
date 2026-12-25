@@ -1,9 +1,9 @@
 /**
  * [INPUT]: 依赖 orca/worker 的 OrcaWorkerApi（statusBar.update、notifications.show、commands、panels、settings、secrets），
- *          依赖 node:fs/promises 与 node:os（导入文件），依赖 ./http、./quota、./config、./import、./open-panel
+ *          依赖 node:fs/promises 与 node:os（导入文件），依赖 ./http、./quota、./config、./import、./open-panel、./native-claude-sync
  * [OUTPUT]: 默认导出 activate(orca)；导出 deactivate()
  * [POS]: 插件唯一状态持有者与副作用边界：读写配置（主域名→settings，SK→加密 secrets）、轮询 me、按需 probe、切换主席位、轮询 Agent 导入文件，
- *        把结果推给状态栏、面板与手机通知
+ *        把结果推给状态栏、面板、手机通知与 Orca 左下角原生 Claude 用量栏
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 import type { OrcaWorkerApi } from 'orca/worker'
@@ -13,6 +13,7 @@ import { homedir } from 'node:os'
 import { normalizeBaseUrl } from './config'
 import { requestJson } from './http'
 import { importPaths, parseImport, type ImportResult } from './import'
+import { syncNativeClaudeUsage } from './native-claude-sync'
 import { openPanel } from './open-panel'
 import {
   nextAlerts,
@@ -34,7 +35,7 @@ const SK_SECRET = 'sk'
 const IMPORT_POLL_MS = 3_000
 
 type Kind = 'me' | 'probe'
-type Config = { baseUrl: string; sk: string; interval: number; notify: boolean }
+type Config = { baseUrl: string; sk: string; interval: number; notify: boolean; syncNativeClaude: boolean }
 
 let timer: ReturnType<typeof setTimeout> | undefined
 let stopped = false
@@ -49,6 +50,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   let switching: string | null = null
   let lastItems: StatusItem[] | null = null
   let alertState: AlertState = {}
+  // 原生左下角 Claude 同步状态去重：只在首次成功或失败原因变化时记一行日志
+  let lastNativeSyncState: string | null = null
   // 最近一次读到的配置摘要，只供快照使用；SK 本身不进快照
   let baseUrl = ''
   let hasSk = false
@@ -82,7 +85,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     const sk = (await orca.secrets.get(SK_SECRET)) ?? ''
     baseUrl = url.ok ? url.url : ''
     hasSk = sk !== ''
-    return { baseUrl, sk, interval: Math.max(15, Number(s.intervalSeconds) || 60), notify: s.notify !== false }
+    return {
+      baseUrl,
+      sk,
+      interval: Math.max(15, Number(s.intervalSeconds) || 60),
+      notify: s.notify !== false,
+      syncNativeClaude: s.syncNativeClaude !== false
+    }
   }
 
   // 换了代理就是换了一批账号：旧数据、旧提醒布防都作废
@@ -92,6 +101,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     error = null
     lastItems = null
     alertState = {}
+    lastNativeSyncState = null
   }
 
   async function call(cfg: Config, path: string, method: 'GET' | 'POST', body?: unknown): Promise<unknown> {
@@ -145,6 +155,15 @@ export default function activate(orca: OrcaWorkerApi): void {
         if (text(items) !== text(lastItems)) orca.log(`${label}: ${text(items)}`)
         lastItems = items
         await notify(cfg, me)
+        if (cfg.syncNativeClaude) {
+          void syncNativeClaudeUsage(me).then((res) => {
+            const state = res.ok ? 'ok' : `fail:${res.reason ?? 'unknown'}`
+            if (state === lastNativeSyncState) return
+            lastNativeSyncState = state
+            if (res.ok) orca.log('已同步 Claude 5h/7d 到 Orca 原生左下角（HTTP 204）')
+            else orca.log(`同步 Orca 原生左下角跳过：${res.reason ?? 'unknown'}`)
+          })
+        }
       }
     } catch (e) {
       const message = describe(e)

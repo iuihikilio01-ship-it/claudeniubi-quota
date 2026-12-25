@@ -7,7 +7,7 @@ src/ - worker 入口、领域纯函数、配置校验、HTML 面板与样式、H
 </directory>
 
 <config>
-orca-plugin.json - 插件清单（id claudeniubi-quota → 开发 key local.claudeniubi-quota，发布 key iuihikilio01-ship-it.claudeniubi-quota）：8 个状态栏项（w5h/w7d/fable/codex/agy/grok/traffic 只展示不可点，后 4 项在纯 Claude 账号下自动隐藏；tier 排最后、唯一可点）、面板 accounts（ui:html，入口 src/panel-view.ts，页签图标为 Claude 星芒 SVG path，Orca 按主题色绘制）、命令 quota.refresh、设置（baseUrl、intervalSeconds、notify）、能力 settings:own + secrets:own + notifications:show
+orca-plugin.json - 插件清单（id claudeniubi-quota → 开发 key local.claudeniubi-quota，发布 key iuihikilio01-ship-it.claudeniubi-quota）：8 个状态栏项（w5h/w7d/fable/codex/agy/grok/traffic 只展示不可点，后 4 项在纯 Claude 账号下自动隐藏；tier 排最后、唯一可点）、面板 accounts（ui:html，入口 src/panel-view.ts，页签图标为 Claude 星芒 SVG path，Orca 按主题色绘制）、命令 quota.refresh、设置（baseUrl、intervalSeconds、notify、syncNativeClaude）、能力 settings:own + secrets:own + notifications:show
 README.md - 面向用户与市场页的说明：功能、安装、两种配置方式（面板 / Agent 导入文件）与 Agent 提示词、安全说明、已知限制
 LICENSE - MIT
 tsconfig.json - 继承 .orca/types/tsconfig.json，供 `npx -p typescript tsc -p .` 类型检查
@@ -20,7 +20,7 @@ tsconfig.json - 继承 .orca/types/tsconfig.json，供 `npx -p typescript tsc -p
 - Agent：写 ~/.claudeniubi-quota/import.json {"baseUrl","sk"}（两者必填），worker 3 秒内读取并删除，结果见 import.result.json（不含 SK）。
   原因：Orca CLI 不能给已安装插件写设置或调命令（`plugin dev request` 拒绝已安装插件），secrets 只有插件自己能写。
 
-数据流：worker 定时 GET /api/user/me → quota.ts 折叠 → statusBar.update ×8 + quota.changed 推面板 + 越阈值 notifications.show（含四合一流量池与各引擎窗口）。
+数据流：worker 定时 GET /api/user/me → quota.ts 折叠 → statusBar.update ×8 + quota.changed 推面板 + 越阈值 notifications.show（含四合一流量池与各引擎窗口）+ native-claude-sync.ts 推送当前 Claude 5h/7d 到 Orca 本机 /statusline/claude（需在 Orca 设置 Accounts → Claude 中关闭 Check Claude usage 防止官方 OAuth 检查覆盖为未登录）。
 点击状态栏档位项 → quota.refresh → CLI 打开面板 + POST /api/user/probe。面板「设主席位」→ POST /api/user/select-slot {slotId} → GET /api/user/me。
 
 平台约束（2026-12-01 核对 Orca v1.4.284 源码）：

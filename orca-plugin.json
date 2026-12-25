@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "claudeniubi-quota",
   "name": "四合一AI额度",
-  "version": "1.1.0",
-  "description": "状态栏按三色实时显示代理网关 Claude (5h/7d/Fable) + GPT/Codex + 反重力 (Antigravity) + Grok 四合一额度与流量池进度；面板查看全部席位与切换主席位；越过阈值自动推送到桌面与已配对手机。",
+  "version": "1.2.1",
+  "description": "状态栏按三色实时显示代理网关 Claude (5h/7d/Fable) + GPT/Codex + 反重力 (Antigravity) + Grok 四合一额度与流量池进度，并自动把当前 Claude 5h/7d 同步到 Orca 左下角原生 Claude 用量栏；面板查看全部席位与切换主席位；越过阈值自动推送到桌面与已配对手机。",
   "author": { "name": "ClaudeNiubi", "url": "https://github.com/iuihikilio01-ship-it" },
   "repository": "https://github.com/iuihikilio01-ship-it/claudeniubi-quota",
   "license": "MIT",
@@ -65,6 +65,13 @@
         "key": "notify",
         "title": "额度提醒（桌面 + 已配对手机）",
         "description": "当前账号任一窗口升到 80% 以上时提醒一次，回落到 50% 以下（通常是窗口重置）时再提醒一次。",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "syncNativeClaude",
+        "title": "同步到左下角原生 Claude 用量",
+        "description": "将当前 Claude 主席位 5h/7d 额度同步到 Orca 左下角原生 Claude 用量栏（需在 Orca 设置 Accounts → Claude 中关闭 Check Claude usage，防止官方检查覆盖为未登录）。",
         "type": "boolean",
         "default": true
       }
